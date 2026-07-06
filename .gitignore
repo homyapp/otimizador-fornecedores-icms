@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+node_modules/
+dist/
+
+# Fora do repositório público: artigo, apresentação, enunciado e notas internas
+artigo/
+apresentacao/
+projeto.pdf
+CLAUDE.md
