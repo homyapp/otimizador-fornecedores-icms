@@ -5,8 +5,13 @@ __pycache__/
 node_modules/
 dist/
 
-# Fora do repositório público: artigo, apresentação, enunciado e notas internas
-artigo/
-apresentacao/
+# Fora do repositório público: fontes do artigo, enunciado e notas internas.
+# Exceções versionadas: só o PDF final do artigo e o HTML da apresentação.
+artigo/*
+!artigo/out/
+artigo/out/*
+!artigo/out/artigo.pdf
+apresentacao/*
+!apresentacao/index.html
 projeto.pdf
 CLAUDE.md

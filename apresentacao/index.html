@@ -1,0 +1,707 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Otimizador de Planejamento Tributário com Algoritmo Genético</title>
+<style>
+  /* Paleta validada (mesma do app) — deck comprometido com o tema claro (projetor). */
+  :root {
+    --page: #f9f9f7;
+    --surface: #fcfcfb;
+    --ink: #0b0b0b;
+    --ink-2: #52514e;
+    --muted: #898781;
+    --gridline: #e1e0d9;
+    --baseline: #c3c2b7;
+    --border: rgba(11, 11, 11, 0.10);
+    --s1: #2a78d6;   /* série 1 / acento */
+    --s2: #1baf7a;   /* série 2 */
+    --good: #006300;
+    --critical: #d03b3b;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; }
+  body {
+    background: #111;
+    font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+    color: var(--ink);
+    overflow: hidden;
+  }
+
+  /* palco 16:9 fixo, escalado para caber na janela */
+  #palco {
+    position: fixed;
+    top: 50%; left: 50%;
+    width: 1280px; height: 720px;
+    transform: translate(-50%, -50%) scale(1);
+    background: var(--page);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+
+  .slide {
+    position: absolute;
+    inset: 0;
+    padding: 56px 72px 64px;
+    display: none;
+    flex-direction: column;
+  }
+  .slide.ativa { display: flex; }
+
+  .kicker {
+    font-size: 15px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.09em;
+    color: var(--s1);
+    margin-bottom: 8px;
+  }
+  .slide h2 { font-size: 34px; font-weight: 700; line-height: 1.15; margin-bottom: 24px; }
+  .slide p, .slide li { font-size: 21px; line-height: 1.45; color: var(--ink-2); }
+  .slide li { margin-bottom: 10px; }
+  .slide ul { padding-left: 26px; }
+  strong { color: var(--ink); }
+  .destaque-txt { color: var(--s1); font-weight: 700; }
+
+  .cartao {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 20px 24px;
+  }
+  .formula {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-left: 4px solid var(--s1);
+    border-radius: 10px;
+    padding: 18px 24px;
+    font-size: 23px;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink);
+  }
+  .formula small { display: block; font-size: 16px; color: var(--muted); margin-top: 6px; }
+
+  .colunas { display: flex; gap: 28px; align-items: stretch; flex: 1; min-height: 0; }
+  .colunas > * { flex: 1; min-width: 0; }
+
+  table.tab {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 20px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  .tab th {
+    text-align: left;
+    font-size: 14px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--muted);
+    padding: 12px 18px;
+    border-bottom: 2px solid var(--baseline);
+    background: var(--surface);
+  }
+  .tab td { padding: 13px 18px; border-bottom: 1px solid var(--gridline); color: var(--ink-2); }
+  .tab tr:last-child td { border-bottom: none; }
+  .tab td.num, .tab th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .tab td:first-child { font-weight: 650; color: var(--ink); }
+  .tab td.ag { box-shadow: inset 0 0 0 2.5px var(--s1); }
+  .tab td.gu { font-weight: 750; color: var(--ink); }
+  .tab.compacta th, .tab.compacta td { padding: 9px 14px; }
+
+  .selo {
+    display: inline-block;
+    font-size: 15px;
+    font-weight: 700;
+    padding: 2px 12px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+  .selo.ok  { color: var(--good); background: color-mix(in srgb, var(--good) 12%, transparent); }
+  .selo.ruim{ color: var(--critical); background: color-mix(in srgb, var(--critical) 12%, transparent); }
+
+  .nota-rodape { font-size: 16px; color: var(--muted); margin-top: 14px; }
+
+  /* capa */
+  .capa { justify-content: center; }
+  .capa .kicker { font-size: 17px; }
+  .capa h1 { font-size: 54px; line-height: 1.1; letter-spacing: -0.01em; margin-bottom: 14px; }
+  .capa .subtitulo { font-size: 24px; color: var(--ink-2); max-width: 900px; }
+  .equipe {
+    margin-top: 56px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 36px;
+    font-size: 19px;
+    color: var(--ink-2);
+  }
+  .equipe span { white-space: nowrap; }
+  .dica-teclas { position: absolute; bottom: 58px; left: 72px; font-size: 15px; color: var(--muted); }
+
+  /* cromossomo (visual) */
+  .genes { display: flex; gap: 10px; margin: 18px 0 6px; }
+  .gene {
+    width: 78px; height: 78px;
+    background: var(--surface);
+    border: 2px solid var(--s1);
+    border-radius: 12px;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    font-variant-numeric: tabular-nums;
+  }
+  .gene b { font-size: 30px; color: var(--ink); }
+  .gene span { font-size: 11.5px; color: var(--muted); line-height: 1.1; padding: 0 4px; text-align: center; }
+  .gene.reticencias { border: none; background: none; font-size: 30px; color: var(--muted); }
+
+  .fluxo { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
+  .fluxo .etapa {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 9px 18px;
+    font-size: 18px;
+    font-weight: 650;
+    color: var(--ink);
+    white-space: nowrap;
+  }
+  .fluxo .seta { color: var(--baseline); font-size: 20px; }
+
+  .num-grande { font-size: 46px; font-weight: 750; color: var(--ink); font-variant-numeric: tabular-nums; }
+  .num-grande small { font-size: 19px; font-weight: 500; color: var(--muted); }
+
+  .grade-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 20px; flex: 1; align-content: start; }
+  .grade-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  .cartao h3 { font-size: 20px; margin-bottom: 8px; color: var(--ink); }
+  .cartao p { font-size: 18px; }
+
+  .rodape-slide {
+    position: absolute;
+    bottom: 22px; left: 72px; right: 72px;
+    display: flex; justify-content: space-between;
+    font-size: 14px; color: var(--muted);
+    pointer-events: none;
+  }
+  #progresso {
+    position: absolute; bottom: 0; left: 0;
+    height: 4px; background: var(--s1);
+    transition: width 0.25s ease;
+  }
+
+  /* notas do apresentador */
+  #notas {
+    position: absolute;
+    left: 0; right: 0; bottom: 0;
+    background: color-mix(in srgb, var(--ink) 92%, transparent);
+    color: #f2f2ef;
+    font-size: 17px;
+    line-height: 1.5;
+    padding: 14px 72px 18px;
+    display: none;
+  }
+  #notas.visivel { display: block; }
+  #notas::before { content: 'notas (N para ocultar) · '; color: #9a988f; font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; }
+
+  .passos-demo { counter-reset: passo; list-style: none; padding: 0; margin-top: 6px; }
+  .passos-demo li {
+    counter-increment: passo;
+    display: flex; gap: 18px; align-items: baseline;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 18px 24px;
+    margin-bottom: 14px;
+    font-size: 21px;
+  }
+  .passos-demo li::before {
+    content: counter(passo);
+    flex: 0 0 40px; height: 40px;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: var(--s1); color: #fff;
+    border-radius: 999px;
+    font-weight: 750; font-size: 20px;
+    align-self: center;
+  }
+</style>
+</head>
+<body>
+<div id="palco">
+
+  <!-- 1 · capa -->
+  <section class="slide capa" data-notas="Apresentar a equipe. Uma frase: 'ensinamos um algoritmo genético a fazer planejamento tributário: escolher de quem comprar considerando ICMS'.">
+    <div class="kicker">Sistemas Inteligentes Aplicados · UTFPR</div>
+    <h1>Otimizador de Planejamento<br>Tributário com Algoritmo Genético</h1>
+    <p class="subtitulo">Escolha de fornecedores minimizando o custo efetivo de compra:
+      preço, frete, ICMS-ST e crédito de ICMS.</p>
+    <div class="equipe">
+      <span>Caio Almeida Carvalho Lima</span>
+      <span>Felipe Rodrigo Ferreira</span>
+      <span>Juliano Toriani Lima</span>
+      <span>Matheus Capitani Silveira</span>
+      <span>Pedro Luciano Moura Kuhn</span>
+    </div>
+    <div class="dica-teclas">← → navegam &nbsp;·&nbsp; N notas do apresentador &nbsp;·&nbsp; F tela cheia</div>
+  </section>
+
+  <!-- 2 · o problema -->
+  <section class="slide" data-notas="Cenário: fábrica no Paraná, regime de Lucro Real. O ponto central: o preço de tabela não é o custo real, porque o imposto muda o ranking dos fornecedores. Ler a fórmula em voz alta: 'o custo efetivo é a soma, insumo por insumo, de preço + frete + ST não creditável, menos o crédito de ICMS'.">
+    <div class="kicker">O problema</div>
+    <h2>De quem comprar cada insumo?</h2>
+    <p style="margin-bottom: 20px">Uma fábrica no <strong>Paraná</strong> precisa comprar <strong>N insumos</strong>; cada um é ofertado
+      por vários fornecedores, em <strong>estados diferentes</strong>. A escolha do fornecedor muda o preço,
+      o frete, a alíquota de ICMS e <strong>quanto imposto vira crédito</strong>.</p>
+    <div class="formula">
+      custo_efetivo &nbsp;=&nbsp; Σ (preço + frete + ICMS-ST não-creditável) &nbsp;−&nbsp; crédito de ICMS
+      <small>Σ = soma sobre os N insumos &nbsp;·&nbsp; minimizar, escolhendo exatamente 1 fornecedor por insumo</small>
+    </div>
+    <div style="margin-top: 24px" class="grade-3">
+      <div class="cartao"><h3>Capacidade</h3><p>cada fornecedor entrega um total limitado de unidades; pedidos de insumos diferentes ao mesmo fornecedor <strong>disputam esse mesmo limite</strong></p></div>
+      <div class="cartao"><h3>Orçamento</h3><p>o gasto bruto da compra não pode estourar o caixa disponível</p></div>
+      <div class="cartao"><h3>Diversificação</h3><p>nº mínimo de fornecedores distintos (risco de dependência)</p></div>
+    </div>
+  </section>
+
+  <!-- 3 · ICMS em 60 segundos -->
+  <section class="slide" data-notas="Não precisa decorar alíquotas: a mensagem é 'a alíquota depende da rota, e o crédito pode sumir'. O exemplo à direita é o gancho: o fornecedor de R$ 100 vence o de R$ 97.">
+    <div class="kicker">Contexto tributário (simplificado)</div>
+    <h2>Por que o ICMS muda a conta</h2>
+    <div class="colunas">
+      <div>
+        <table class="tab">
+          <tr><th>Compra da fábrica (PR)</th><th class="num">Alíquota</th></tr>
+          <tr><td>Fornecedor no PR (mesma UF)</td><td class="num">18% (interna)</td></tr>
+          <tr><td>Fornecedor em outro estado</td><td class="num">12%</td></tr>
+          <tr><td>Produto importado</td><td class="num">4%</td></tr>
+        </table>
+        <ul style="margin-top: 18px">
+          <li><strong>Crédito</strong> = alíquota × preço: o imposto pago na compra abate o imposto devido na venda.</li>
+          <li>Fornecedor do <strong>Simples Nacional</strong> → não gera crédito.</li>
+          <li><strong>ICMS-ST</strong> → imposto antecipado (com margem MVA) e <strong>sem crédito</strong>.</li>
+        </ul>
+        <p style="font-size: 15px; color: var(--muted); margin-top: 12px">A alíquota depende da rota
+          origem → destino; a regra geral ainda prevê 7% (Sul/Sudeste → Norte/NE/CO), rota que não
+          ocorre aqui porque o comprador está no PR.</p>
+      </div>
+      <div>
+        <div class="cartao" style="height: 100%">
+          <h3 style="margin-bottom: 14px">O barato que sai caro</h3>
+          <table class="tab" style="border: none; font-size: 19px">
+            <tr><th></th><th class="num">Normal (12%)</th><th class="num">Simples</th></tr>
+            <tr><td>Preço</td><td class="num">R$ 100</td><td class="num">R$ 97</td></tr>
+            <tr><td>Frete</td><td class="num">R$ 5</td><td class="num">R$ 5</td></tr>
+            <tr><td>Crédito ICMS</td><td class="num" style="color: var(--good)">− R$ 12</td><td class="num">R$ 0</td></tr>
+            <tr><td><strong>Custo efetivo</strong></td>
+              <td class="num"><strong style="color: var(--s1)">R$ 93</strong></td>
+              <td class="num"><strong>R$ 102</strong></td></tr>
+          </table>
+          <p style="margin-top: 14px; font-size: 17px; color: var(--muted)">
+            O fornecedor de R$ 100 <strong>vence</strong> o de R$ 97:
+            otimizar pelo preço de tabela não funciona.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4 · por que é difícil -->
+  <section class="slide" data-notas="Dois vilões: explosão combinatória (não dá pra enumerar) e acoplamento (não dá pra decidir insumo por insumo). Juntos, eliminam força bruta E guloso.">
+    <div class="kicker">Por que é difícil</div>
+    <h2>Explosão combinatória + decisões acopladas</h2>
+    <div class="colunas">
+      <div class="cartao">
+        <h3>O espaço de busca explode</h3>
+        <div class="num-grande" style="margin: 10px 0 4px">77,5 trilhões</div>
+        <p style="margin-bottom: 14px">de combinações (7,75 × 10<sup style="font-size: 14px">13</sup>)
+          na nossa instância de demonstração (12 insumos × 20 fornecedores)</p>
+        <p>Força bruta a 1 milhão de avaliações por segundo levaria
+          <strong>≈ 2,5 anos</strong>. Enumerar está descartado.</p>
+      </div>
+      <div class="cartao">
+        <h3>E não dá para decidir um insumo por vez</h3>
+        <p style="margin: 10px 0 14px">A capacidade de cada fornecedor é
+          <strong>compartilhada entre os insumos</strong>: se o mais barato em chapa de aço
+          também é o mais barato em rolamento, mandar os dois pedidos para ele
+          pode passar do que ele consegue entregar.</p>
+        <p>É o que a estratégia <strong>gulosa</strong> (“o mais barato de cada linha”) faz:
+          concentra pedidos nos melhores fornecedores e <strong>estoura a capacidade</strong> deles.
+          Vamos ver isso acontecer nos resultados.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5 · por que AG -->
+  <section class="slide" data-notas="Honestidade intelectual: existe método exato (MILP) para este problema. Escolhemos AG porque é o objetivo da disciplina E porque ele não quebra quando a regra tributária vira um 'se/senão' não-linear.">
+    <div class="kicker">A escolha da técnica</div>
+    <h2>Por que Algoritmo Genético?</h2>
+    <div class="grade-2" style="flex: 1; align-content: start">
+      <div class="cartao"><h3>Busca populacional, sem gradiente</h3>
+        <p>O espaço é discreto e cheio de regras condicionais (Simples? ST? importado?).
+        Não há derivada, mas avaliar um candidato é barato e rápido.</p></div>
+      <div class="cartao"><h3>Restrições viram penalidades</h3>
+        <p>Capacidade, orçamento e diversificação entram na função de avaliação.
+        O AG compara planos de compra inteiros, não escolhas isoladas.</p></div>
+      <div class="cartao"><h3>Anytime: resposta boa em &lt; 1 s</h3>
+        <p>Não garante o ótimo global, mas entrega uma solução viável de qualidade
+        num tempo previsível, e melhora se deixarmos rodar mais.</p></div>
+      <div class="cartao"><h3>Flexível a mudanças de regra</h3>
+        <p>Existe método exato para o modelo atual (programação linear inteira
+        mista, MILP), mas cada regra tributária nova exige reescrever o modelo
+        em forma linear. No AG, basta mudar a função de custo.</p></div>
+    </div>
+  </section>
+
+  <!-- 6 · cromossomo -->
+  <section class="slide" data-notas="Slide de modelagem mais importante: cada indivíduo É um plano de compras completo. Gene i = índice da oferta escolhida para o insumo i. Decodificação trivial, sem reparo.">
+    <div class="kicker">Modelagem · 1 de 2</div>
+    <h2>Cromossomo: um plano de compras inteiro</h2>
+    <p>Vetor de <strong>N inteiros</strong> em que o gene <em>i</em> diz qual oferta atende o insumo <em>i</em>:</p>
+    <div class="genes">
+      <div class="gene"><b>2</b><span>Chapa de aço</span></div>
+      <div class="gene"><b>0</b><span>Parafuso M8</span></div>
+      <div class="gene"><b>5</b><span>Tinta ind.</span></div>
+      <div class="gene"><b>1</b><span>Motor elétr.</span></div>
+      <div class="gene"><b>3</b><span>Cabo cobre</span></div>
+      <div class="gene reticencias">…</div>
+      <div class="gene"><b>4</b><span>Sensor ind.</span></div>
+    </div>
+    <p style="font-size: 17px; color: var(--muted); margin-bottom: 22px">
+      gene = índice na lista de ofertas do insumo (fornecedores diferentes ofertam insumos diferentes)</p>
+    <ul>
+      <li><strong>Todo vetor é decodificável</strong>: nenhum indivíduo “quebrado”, nenhum operador de reparo.</li>
+      <li><strong>Espaço de busca</strong> = nº de ofertas do insumo 1 × nº de ofertas do insumo 2 × …
+        Multiplicando os N insumos, dá os 77,5 trilhões da instância grande.</li>
+      <li>Representação casa com os operadores: crossover mistura planos, mutação troca um fornecedor.</li>
+    </ul>
+  </section>
+
+  <!-- 7 · fitness -->
+  <section class="slide" data-notas="Dois aprendizados de projeto: penalidade PROPORCIONAL (cresce com o tamanho da violação) e penalidade FORTE (8x o preço médio). Com penalidade fraca o AG parava a 20 unidades da viabilidade porque violar compensava no preço.">
+    <div class="kicker">Modelagem · 2 de 2</div>
+    <h2>Fitness: custo + penalidades proporcionais</h2>
+    <div class="formula" style="margin-bottom: 22px">
+      fitness &nbsp;=&nbsp; −( custo_efetivo &nbsp;+&nbsp; penalidades )
+      <small>excesso de capacidade × 8 × preço médio &nbsp;·&nbsp; estouro de orçamento × 2 &nbsp;·&nbsp; fornecedor faltante × 50 × preço médio</small>
+    </div>
+    <div class="grade-2" style="flex: 1; align-content: start">
+      <div class="cartao">
+        <h3>Proporcional, não binária</h3>
+        <p>Quanto maior a violação, maior a penalidade: um plano “quase viável” recebe
+        nota melhor que um muito inviável, e o AG consegue se aproximar da viabilidade
+        passo a passo. Descartar os inviáveis jogaria fora justamente os melhores
+        pontos de partida.</p>
+      </div>
+      <div class="cartao">
+        <h3>E forte o bastante para dominar o preço</h3>
+        <p>Lição de ajuste: com penalidade fraca, o AG terminava em soluções
+        <strong>quase viáveis</strong>: estourar 20 unidades de capacidade saía mais
+        barato que trocar de fornecedor. A penalidade precisa superar qualquer
+        diferença de preço.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 8 · operadores -->
+  <section class="slide" data-notas="Percorrer o ciclo uma vez. Destaques: mutação 1/N (regra de bolso, vira slide de lição), imigrantes 10% (diversidade contínua), parada por estagnação com paciência 40.">
+    <div class="kicker">O algoritmo</div>
+    <h2>Um ciclo do AG (implementado à mão)</h2>
+    <div class="fluxo" style="margin-bottom: 24px">
+      <span class="etapa">população inicial (100)</span><span class="seta">→</span>
+      <span class="etapa">avaliação</span><span class="seta">→</span>
+      <span class="etapa">torneio k=3</span><span class="seta">→</span>
+      <span class="etapa">crossover uniforme 0,9</span><span class="seta">→</span>
+      <span class="etapa">mutação 1/N</span><span class="seta">→</span>
+      <span class="etapa">elitismo 2 + imigrantes 10%</span><span class="seta">⟲</span>
+    </div>
+    <table class="tab" style="font-size: 19px">
+      <tr><th>Operador</th><th>Escolha</th><th>Como funciona / por quê</th></tr>
+      <tr><td>Seleção</td><td>torneio k=3</td><td>sorteia 3 indivíduos e o melhor vira pai; k regula a pressão seletiva</td></tr>
+      <tr><td>Crossover</td><td>uniforme, taxa 0,9</td><td>cada gene do filho vem de um dos pais, sorteado: mistura dois planos</td></tr>
+      <tr><td>Mutação</td><td><strong>1/N por gene</strong></td><td>cada gene tem chance 1/N de trocar: em média 1 troca por filho</td></tr>
+      <tr><td>Elitismo</td><td>2 melhores intactos</td><td>o melhor achado nunca se perde: a curva de convergência nunca sobe</td></tr>
+      <tr><td>Imigrantes</td><td>10% aleatórios/geração</td><td>renova a diversidade; combate a convergência prematura</td></tr>
+      <tr><td>Parada</td><td>estagnação (40) ou 200 ger.</td><td>para quando o melhor não melhora há 40 gerações</td></tr>
+    </table>
+  </section>
+
+  <!-- 9 · validação pequena -->
+  <section class="slide" data-notas="Metodologia: antes de confiar no AG onde não dá para conferir, provamos que ele acerta onde DÁ: 864 combinações, força bruta enumera tudo. 10/10 seeds no ótimo global. E o guloso já quebra até aqui: D é o mais barato em chapa E rolamento, mas 377+429 = 806 un não cabem na capacidade de 552.">
+    <div class="kicker">Validação · 1 de 2</div>
+    <h2>Instância pequena: o AG encontra o ótimo provado</h2>
+    <p style="margin-bottom: 16px">6 insumos × 4 fornecedores → <strong>864 combinações</strong>:
+      a força bruta enumera todas e dá o <strong>ótimo de gabarito</strong>.</p>
+    <div class="colunas">
+      <div style="flex: 1.25">
+        <table class="tab compacta" style="font-size: 17px">
+          <tr><th>Custo efetivo (R$/un)</th><th class="num">A · RS<br>cap 479</th><th class="num">B · GO<br>cap 651</th><th class="num">C · PR<br>cap 684</th><th class="num">D · PE<br>cap 552</th></tr>
+          <tr><td>Chapa de aço · 377 un</td><td class="num ag">125,73</td><td class="num">131,29</td><td class="num">131,35</td><td class="num gu">119,79</td></tr>
+          <tr><td>Resina plástica · 107 un</td><td class="num">89,52</td><td class="num">85,23</td><td class="num ag gu">77,20</td><td class="num">86,32</td></tr>
+          <tr><td>Motor elétrico · 62 un</td><td class="num ag gu">38,25</td><td class="num">—</td><td class="num">45,44</td><td class="num">46,12</td></tr>
+          <tr><td>Rolamento · 429 un</td><td class="num">200,08</td><td class="num">180,95</td><td class="num">—</td><td class="num ag gu">160,86</td></tr>
+          <tr><td>Tinta industrial · 190 un</td><td class="num">146,57</td><td class="num ag gu">139,68</td><td class="num">159,23</td><td class="num">—</td></tr>
+          <tr><td>Parafuso M8 · 175 un</td><td class="num">—</td><td class="num">—</td><td class="num ag gu">40,33</td><td class="num">42,24</td></tr>
+        </table>
+        <p style="font-size: 15px; color: var(--muted); margin-top: 10px">
+          <span style="display: inline-block; width: 14px; height: 14px; border: 2.5px solid var(--s1); border-radius: 4px; vertical-align: -2px"></span>
+          escolha do AG (= ótimo) &nbsp;·&nbsp; <strong>negrito</strong> = escolha do guloso</p>
+      </div>
+      <div>
+        <table class="tab" style="font-size: 18px">
+          <tr><th>Método</th><th class="num">Custo</th><th>Situação</th></tr>
+          <tr><td>Força bruta</td><td class="num">R$ 160.638</td><td><span class="selo ok">✓ ótimo</span></td></tr>
+          <tr><td>AG</td><td class="num">R$ 160.638</td><td><span class="selo ok">✓ gap 0%</span></td></tr>
+          <tr><td>Guloso</td><td class="num">R$ 158.399</td><td><span class="selo ruim">✗ inviável</span></td></tr>
+        </table>
+        <p style="font-size: 17px; margin-top: 14px">O guloso escolhe <strong>D</strong> na chapa
+          e no rolamento: 377 + 429 = <strong>806 un</strong> num fornecedor que entrega
+          <strong>552</strong>. O AG paga 5% a mais na chapa (A) e o plano
+          <strong style="color: var(--good)">fecha</strong>.</p>
+        <p style="font-size: 15px; color: var(--muted); margin-top: 10px">Gap 0% em 10 de 10 seeds;
+          seeds 1, 7 e 42 verificados na suíte de testes (<code>pytest</code>).</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 10 · validação grande -->
+  <section class="slide" data-notas="Instância onde a força bruta é impossível. O guloso é mais barato NO PAPEL (R$ 6.839 a menos), mas o plano não pode ser entregue: 586 unidades acima da capacidade. Aleatória com o MESMO número de avaliações (comparação justa) fica 4,9% pior. Conclusão: o AG tem o melhor plano que EXISTE de verdade. E olhou só 1 em cada 6,2 bilhões de combinações.">
+    <div class="kicker">Validação · 2 de 2</div>
+    <h2>Instância grande: 12 insumos × 20 fornecedores</h2>
+    <table class="tab" style="margin-bottom: 16px">
+      <tr><th>Método</th><th class="num">Custo efetivo</th><th>Situação</th><th>Comparação</th></tr>
+      <tr><td>Algoritmo genético</td><td class="num"><strong>R$ 254.375</strong></td>
+        <td><span class="selo ok">✓ viável</span></td><td>o melhor plano que pode ser entregue · 0,8 s</td></tr>
+      <tr><td>Guloso</td><td class="num">R$ 247.536 *</td>
+        <td><span class="selo ruim">✗ inviável</span></td><td>mais barato no papel, mas faltam <strong style="color: var(--critical)">586 un</strong> de capacidade</td></tr>
+      <tr><td>Busca aleatória</td><td class="num">R$ 266.802</td>
+        <td><span class="selo ok">✓ viável</span></td><td><strong>+4,9%</strong> vs AG, com as mesmas 12.500 avaliações</td></tr>
+      <tr><td>Força bruta</td><td class="num">—</td><td></td><td>77,5 trilhões de combinações: impraticável</td></tr>
+    </table>
+    <p class="nota-rodape">* o plano do guloso não pode ser entregue por nenhum arranjo de fornecedores; contando a
+      penalidade da função de avaliação, custaria R$ 687.702. O AG avaliou 12.500 combinações
+      (<strong>1 em cada 6,2 bilhões</strong>) e entregou o melhor plano viável.</p>
+  </section>
+
+  <!-- 11 · por que o guloso quebra -->
+  <section class="slide" data-notas="O slide-história. Guloso lota o Fornecedor E com 825 un (capacidade 529). O AG paga 2% a mais no sensor indutivo para caber no Fornecedor O. Bônus tributário: recuperou R$ 38,9 mil de crédito e evitou TODAS as ofertas com ST. Os R$/un citados são custo efetivo por unidade (preço + frete − crédito).">
+    <div class="kicker">Anatomia do resultado</div>
+    <h2>O que o guloso errou, e o que o AG fez diferente</h2>
+    <div class="fluxo" style="margin-bottom: 20px">
+      <span style="font-size: 18px; font-weight: 650; color: var(--muted)">o guloso:</span>
+      <span class="etapa">insumo por insumo</span><span class="seta">→</span>
+      <span class="etapa">escolhe a oferta de menor custo efetivo</span><span class="seta">→</span>
+      <span class="etapa" style="color: var(--critical)">sem conferir a capacidade</span>
+    </div>
+    <div class="colunas">
+      <div class="cartao">
+        <h3>Guloso: lota os fornecedores baratos</h3>
+        <table class="tab" style="border: none; font-size: 18px; margin-top: 10px">
+          <tr><th>Fornecedor</th><th class="num">Pedido</th><th class="num">Capacidade</th><th class="num">Excesso</th></tr>
+          <tr><td>E (BA)</td><td class="num">825 un</td><td class="num">529 un</td><td class="num"><strong style="color: var(--critical)">+296</strong></td></tr>
+          <tr><td>F (PR)</td><td class="num">619 un</td><td class="num">429 un</td><td class="num"><strong style="color: var(--critical)">+190</strong></td></tr>
+          <tr><td>T (GO)</td><td class="num">591 un</td><td class="num">491 un</td><td class="num"><strong style="color: var(--critical)">+100</strong></td></tr>
+        </table>
+        <p style="font-size: 17px; color: var(--muted); margin-top: 12px">
+          Cada insumo isolado parece ótimo; o conjunto é impossível de entregar.</p>
+      </div>
+      <div class="cartao">
+        <h3>AG: paga um pouco mais para caber</h3>
+        <p style="margin: 10px 0 12px"><strong>Sensor indutivo</strong> (429 un): o custo efetivo
+          mais baixo era no E (BA), <strong>R$ 155,16/un</strong>, mas a capacidade do E já estava
+          tomada. O AG escolhe O (SP) a <strong>R$ 158,30/un</strong> (+2%) e o plano <strong>fecha</strong>.</p>
+        <p style="font-size: 18px">De quebra, o plano do AG recuperou
+          <strong style="color: var(--good)">R$ 38.965 em créditos de ICMS</strong>
+          e evitou <strong>todas as ofertas com ICMS-ST</strong> (ST não gera crédito).</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 12 · convergência -->
+  <section class="slide" data-notas="Gráfico da execução REAL da instância grande. Azul: melhor custo, só desce (elitismo preserva os 2 melhores). Verde: custo médio, oscila para sempre (imigrantes injetam aleatórios a cada geração). Última melhora na geração 84; 40 gerações sem melhorar depois disso, então parou na 124.">
+    <div class="kicker">Comportamento do algoritmo</div>
+    <h2>Convergência da execução real (12 × 20)</h2>
+    <div class="colunas" style="align-items: center">
+      <div style="flex: 1.9"><svg id="grafico" viewBox="0 0 860 430" style="width: 100%"></svg></div>
+      <div style="flex: 1">
+        <ul style="font-size: 19px">
+          <li>O <span style="color: var(--s1); font-weight: 700">melhor custo</span> nunca sobe:
+            o <strong>elitismo</strong> copia os 2 melhores de cada geração intactos para a
+            seguinte, então o melhor plano achado nunca se perde.</li>
+          <li>O <span style="color: var(--s2); font-weight: 700">custo médio</span> oscila sempre:
+            os <strong>imigrantes aleatórios</strong> renovam 10% da população a cada geração.</li>
+          <li>Última melhora na geração <strong>84</strong>. Depois de <strong>40 gerações
+            seguidas sem melhora</strong> (a “paciência”), o AG parou na 124.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- 13 · lições -->
+  <section class="slide" data-notas="As três lições que valeram o projeto. (1) mutação fixa 0,05 em cromossomo de 6 genes = 0,3 troca por filho, pouca exploração; 1/N zerou o gap. (2) estagnação é falta de diversidade: paciência maior não resolve, população/imigrantes sim. (3) penalidade fraca deixa o AG terminar quase-viável.">
+    <div class="kicker">O que aprendemos ajustando</div>
+    <h2>Três lições de ajuste (com experimento)</h2>
+    <div class="grade-3">
+      <div class="cartao">
+        <h3>1 · Mutação: regra 1/N</h3>
+        <p>Taxa fixa de 5% num cromossomo de 6 genes dá só <strong>0,3 troca por filho</strong>:
+        a busca explora pouco e ficava até <strong>4% acima do ótimo</strong>. Com chance 1/N
+        por gene (≈ 1 troca por filho, qualquer que seja N), o gap
+        <strong>zerou em 10/10 seeds</strong>.</p>
+      </div>
+      <div class="cartao">
+        <h3>2 · Estagnação = perda de diversidade</h3>
+        <p>Quando o AG estagna, esperar mais gerações (<strong>paciência maior</strong>)
+        não resolve: a população já é toda igual. Aumentar a população ou injetar
+        <strong>imigrantes</strong> resolve.</p>
+      </div>
+      <div class="cartao">
+        <h3>3 · Penalidade tem que doer</h3>
+        <p>Se violar custa pouco, o AG termina <strong>quase viável</strong>:
+        estourar a capacidade saía mais barato que trocar de fornecedor.
+        A penalidade deve superar qualquer diferença de preço.</p>
+      </div>
+    </div>
+    <p class="nota-rodape">Cada lição virou teste automatizado: 11 testes garantem que os resultados não regridem.</p>
+  </section>
+
+  <!-- 14 · demo -->
+  <section class="slide" data-notas="Trocar para o navegador (localhost:5173). Roteiro: 1) pequena 6×4, mostrar que AG = força bruta; 2) mudar fornecedores para 20, gerar, otimizar: guloso inviável, AG viável; 3) aba Cenário, matriz de ofertas: negrito = escolha gulosa, contorno azul = escolha do AG; mostrar onde divergem e apontar a capacidade. IMPORTANTE: manter o nº mínimo de fornecedores em 3 (padrão), senão os números não batem com os slides.">
+    <div class="kicker">Demonstração ao vivo</div>
+    <h2>Roteiro da demo</h2>
+    <ol class="passos-demo">
+      <li><span><strong>Instância pequena (6 × 4)</strong>: o AG encontra exatamente o ótimo
+        que a força bruta prova. Confiança estabelecida.</span></li>
+      <li><span><strong>Instância grande (12 × 20)</strong>: força bruta impraticável;
+        o guloso monta um plano impossível de entregar; o AG entrega solução viável em menos de 1 segundo.</span></li>
+      <li><span><strong>Matriz de ofertas</strong>: visualizar o cromossomo sobre os dados,
+        onde o AG pagou mais caro de propósito (e por quê).</span></li>
+    </ol>
+    <p class="nota-rodape">Interface Vue + FastAPI em <strong>localhost:5173</strong>, com parâmetros do AG editáveis ao vivo (população, mutação, imigrantes, seed).</p>
+  </section>
+
+  <!-- 15 · limitações + encerramento -->
+  <section class="slide" data-notas="Fechar com honestidade sobre o escopo e abrir para perguntas. Modelo tributário simplificado de propósito (didático); dados simulados com garantia de viabilidade; extensões naturais listadas.">
+    <div class="kicker">Limitações e próximos passos</div>
+    <h2>O que este modelo não é (ainda)</h2>
+    <div class="colunas" style="flex: 0 1 auto">
+      <div class="cartao">
+        <h3>Simplificações assumidas</h3>
+        <ul style="font-size: 18px; padding-left: 22px; margin-top: 8px">
+          <li>ICMS simplificado, sem PIS/COFINS, IPI, DIFAL ou benefícios estaduais</li>
+          <li>Dados simulados (com garantia de viabilidade), não reais</li>
+          <li>Compra de período único, sem estoque nem lote mínimo</li>
+        </ul>
+      </div>
+      <div class="cartao">
+        <h3>Extensões naturais</h3>
+        <ul style="font-size: 18px; padding-left: 22px; margin-top: 8px">
+          <li>Planejamento multi-período (estoques ligam as decisões no tempo)</li>
+          <li>Multi-objetivo: custo × risco de dependência de fornecedor</li>
+          <li>Regras tributárias completas: no AG, basta trocar a função de custo</li>
+        </ul>
+      </div>
+    </div>
+    <p style="margin-top: 40px; font-size: 30px; font-weight: 700; color: var(--ink)">Obrigado! Perguntas?</p>
+    <p style="font-size: 17px; color: var(--muted); margin-top: 8px">código: backend FastAPI + AG manual em Python · frontend Vue 3 + TypeScript · 11 testes de validação</p>
+  </section>
+
+  <div class="rodape-slide">
+    <span>Otimizador Tributário com AG · Sistemas Inteligentes Aplicados</span>
+    <span id="contador"></span>
+  </div>
+  <div id="progresso"></div>
+  <div id="notas"></div>
+</div>
+
+<script>
+  // ---- dados reais da execução (12 insumos × 20 fornecedores, seed 42) ----
+  const MELHOR = [280308,276282,276282,276282,273816,273816,265928,265928,265453,263087,263087,262706,259918,259918,259918,259918,259918,259873,259014,259014,259014,259014,259014,259014,259014,259014,258539,258539,258539,258539,258382,258382,258382,258382,258101,258101,258010,257837,257798,257798,257798,257798,257798,257798,257730,257730,257730,257263,257263,257263,257263,257263,257263,257263,257263,257263,257158,257158,257158,257064,257064,257064,257064,257064,257064,257064,257064,257064,257064,256959,256959,256959,256959,256959,256959,256959,256959,256959,254535,254535,254535,254535,254535,254375,254375,254375,254375,254375,254375,254375,254375,254375,254375,254375,254375,254375,254375,254375,254375,254375,254375,254375,254375,254375,254375,254375,254375,254375,254375,254375,254375,254375,254375,254375,254375,254375,254375,254375,254375,254375,254375,254375,254375,254375];
+  const MEDIO = [442925,410739,463670,458921,446104,432519,418491,404244,400358,389103,391738,363072,346072,367578,367235,357748,351786,341003,341182,347857,350159,342441,373760,368383,359341,350245,351807,351694,329271,322472,313838,325765,337987,315586,333840,337341,343402,318808,328775,348020,347029,334134,333848,341860,349257,331844,344456,353638,345866,342948,337363,348557,352035,337475,345088,329015,346506,347386,347782,343365,318882,346195,330562,353973,331733,336970,347412,320818,336640,336425,349993,339986,341225,370868,355423,344351,334257,346368,323757,328352,347180,330210,347094,337780,360357,357538,350610,343320,351840,342617,346778,356579,354887,350299,346130,343884,333851,314867,339026,322247,314564,318794,347314,330849,325059,339321,315678,311707,319314,312091,324928,331747,341928,349374,328358,320263,335994,355932,350896,337936,332654,340563,334947,342723];
+
+  // ---- gráfico de convergência (SVG estático, sem dependências) ----
+  function desenhaGrafico() {
+    const W = 860, H = 430, m = { t: 18, r: 30, b: 46, l: 74 };
+    const N = MELHOR.length;
+    const ymin = 240000, ymax = 470000;
+    const x = (g) => m.l + ((W - m.l - m.r) * g) / (N - 1);
+    const y = (v) => m.t + (H - m.t - m.b) * (1 - (v - ymin) / (ymax - ymin));
+    const path = (dados) => dados.map((v, g) => `${g ? 'L' : 'M'}${x(g).toFixed(1)},${y(v).toFixed(1)}`).join('');
+    const css = getComputedStyle(document.documentElement);
+    const cor = (nome) => css.getPropertyValue(nome).trim();
+
+    let s = '';
+    // linhas de grade + rótulos do eixo y (em milhares)
+    for (const v of [250000, 300000, 350000, 400000, 450000]) {
+      s += `<line x1="${m.l}" y1="${y(v)}" x2="${W - m.r}" y2="${y(v)}" stroke="${cor('--gridline')}" stroke-width="1"/>`;
+      s += `<text x="${m.l - 10}" y="${y(v) + 4}" text-anchor="end" font-size="14" fill="${cor('--muted')}">${v / 1000} mil</text>`;
+    }
+    // eixo x: a cada 20 gerações
+    for (let g = 0; g < N; g += 20) {
+      s += `<text x="${x(g)}" y="${H - m.b + 22}" text-anchor="middle" font-size="14" fill="${cor('--muted')}">${g}</text>`;
+    }
+    s += `<text x="${(m.l + W - m.r) / 2}" y="${H - 4}" text-anchor="middle" font-size="14" fill="${cor('--muted')}">geração</text>`;
+    s += `<line x1="${m.l}" y1="${y(ymin)}" x2="${W - m.r}" y2="${y(ymin)}" stroke="${cor('--baseline')}" stroke-width="1.5"/>`;
+
+    // última melhora (geração 84) — marcador didático da estagnação
+    const gMelhora = 83;
+    s += `<line x1="${x(gMelhora)}" y1="${m.t}" x2="${x(gMelhora)}" y2="${H - m.b}" stroke="${cor('--baseline')}" stroke-width="1.5" stroke-dasharray="5 5"/>`;
+    s += `<text x="${x(gMelhora) - 8}" y="${m.t + 14}" text-anchor="end" font-size="13.5" fill="${cor('--muted')}">última melhora (ger. 84)</text>`;
+
+    // séries
+    s += `<path d="${path(MEDIO)}" fill="none" stroke="${cor('--s2')}" stroke-width="2" stroke-linejoin="round"/>`;
+    s += `<path d="${path(MELHOR)}" fill="none" stroke="${cor('--s1')}" stroke-width="2.5" stroke-linejoin="round"/>`;
+
+    // rótulos diretos no fim das linhas (tinta, com marcador colorido)
+    const rotulo = (serie, corSerie, texto, dy) => {
+      const fim = serie[N - 1];
+      s += `<circle cx="${x(N - 1)}" cy="${y(fim)}" r="4.5" fill="${corSerie}"/>`;
+      s += `<text x="${x(N - 1) - 8}" y="${y(fim) + dy}" text-anchor="end" font-size="15" font-weight="650" fill="${cor('--ink')}">${texto}</text>`;
+    };
+    rotulo(MEDIO, cor('--s2'), 'Custo médio da população · R$ 342.723', -48);
+    rotulo(MELHOR, cor('--s1'), 'Melhor custo · R$ 254.375', -12);
+
+    document.getElementById('grafico').innerHTML = s;
+  }
+
+  // ---- navegação ----
+  const slides = [...document.querySelectorAll('.slide')];
+  const contador = document.getElementById('contador');
+  const progresso = document.getElementById('progresso');
+  const notas = document.getElementById('notas');
+  let atual = 0;
+
+  function vai(n) {
+    atual = Math.max(0, Math.min(slides.length - 1, n));
+    slides.forEach((sl, k) => sl.classList.toggle('ativa', k === atual));
+    contador.textContent = `${atual + 1} / ${slides.length}`;
+    progresso.style.width = `${((atual + 1) / slides.length) * 100}%`;
+    notas.textContent = slides[atual].dataset.notas || '';
+    history.replaceState(null, '', `#${atual + 1}`);
+  }
+
+  function escala() {
+    const s = Math.min(innerWidth / 1280, innerHeight / 720);
+    document.getElementById('palco').style.transform = `translate(-50%, -50%) scale(${s})`;
+  }
+
+  addEventListener('keydown', (e) => {
+    if (['ArrowRight', ' ', 'PageDown'].includes(e.key)) { e.preventDefault(); vai(atual + 1); }
+    else if (['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); vai(atual - 1); }
+    else if (e.key === 'Home') vai(0);
+    else if (e.key === 'End') vai(slides.length - 1);
+    else if (e.key.toLowerCase() === 'n') notas.classList.toggle('visivel');
+    else if (e.key.toLowerCase() === 'f') {
+      document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+    }
+  });
+  addEventListener('resize', escala);
+  addEventListener('click', (e) => {
+    // clique avança; clique no terço esquerdo volta (útil com apresentador/controle)
+    if (e.clientX < innerWidth / 3) vai(atual - 1); else vai(atual + 1);
+  });
+
+  desenhaGrafico();
+  escala();
+  vai(Math.max(0, (parseInt(location.hash.slice(1), 10) || 1) - 1));
+</script>
+</body>
+</html>
